@@ -1,0 +1,691 @@
+// 财税云台核心数据模型（DBML）
+// 所有业务表均含 tenant_id；金额 numeric(18,4)。
+
+Table tenant {
+  id uuid [pk]
+  name varchar(120)
+  tax_no varchar(32) [unique]
+  region_code varchar(12)
+  plan_id uuid
+  status varchar(20)
+  trial_ends_at timestamptz
+  settings jsonb
+  created_at timestamptz
+  updated_at timestamptz
+}
+
+Table department {
+  id uuid [pk]
+  tenant_id uuid [not null]
+  name varchar(80)
+  parent_id uuid
+  created_at timestamptz
+}
+
+Table role {
+  id uuid [pk]
+  tenant_id uuid
+  code varchar(40)
+  name varchar(60)
+  permissions jsonb
+  data_scope varchar(20)
+  created_at timestamptz
+}
+
+Table app_user {
+  id uuid [pk]
+  tenant_id uuid
+  department_id uuid
+  name varchar(60)
+  phone varchar(20)
+  email varchar(120)
+  status varchar(20)
+  last_login_at timestamptz
+  created_at timestamptz
+}
+
+Table user_role {
+  user_id uuid
+  role_id uuid
+  Indexes {
+    (user_id, role_id) [pk]
+  }
+}
+
+Table client {
+  id uuid [pk]
+  tenant_id uuid [not null]
+  name varchar(160)
+  tax_no varchar(32)
+  taxpayer_type varchar(20)
+  industry varchar(60)
+  region_code varchar(12)
+  advisor_id uuid
+  level varchar(2)
+  status varchar(20)
+  contact_name varchar(60)
+  contact_phone varchar(20)
+  tags varchar[]
+  completeness int
+  source varchar(40)
+  deleted_at timestamptz
+  version int
+  created_at timestamptz
+  updated_at timestamptz
+  Indexes {
+    (tenant_id, tax_no) [unique]
+    (tenant_id, status, advisor_id)
+  }
+}
+
+Table client_contact {
+  id uuid [pk]
+  tenant_id uuid
+  client_id uuid
+  name varchar(60)
+  phone varchar(20)
+  title varchar(60)
+  email varchar(120)
+  is_default boolean
+}
+
+Table shareholder {
+  id uuid [pk]
+  tenant_id uuid
+  client_id uuid
+  name varchar(120)
+  shareholder_type varchar(20)
+  id_type varchar(20)
+  id_no_cipher bytea
+  contribution numeric(18,4)
+  share_ratio numeric(9,6)
+  is_beneficiary boolean
+}
+
+Table credential {
+  id uuid [pk]
+  tenant_id uuid
+  client_id uuid
+  biz_type varchar(30)
+  login_mode varchar(30)
+  identity varchar(40)
+  account_cipher bytea
+  secret_cipher bytea
+  status varchar(20)
+  last_used_at timestamptz
+  rotation_due_at timestamptz
+}
+
+Table contract {
+  id uuid [pk]
+  tenant_id uuid
+  no varchar(40)
+  client_id uuid
+  service_scope text
+  amount numeric(18,4)
+  received_amount numeric(18,4)
+  status varchar(30)
+  start_date date
+  end_date date
+  owner_id uuid
+  billing_cycle varchar(20)
+  renewal_remind_days int
+  created_at timestamptz
+  Indexes {
+    (tenant_id, no) [unique]
+    (tenant_id, client_id, status)
+  }
+}
+
+Table receivable {
+  id uuid [pk]
+  tenant_id uuid
+  client_id uuid
+  contract_id uuid
+  period varchar(7)
+  item varchar(120)
+  amount numeric(18,4)
+  received_amount numeric(18,4)
+  status varchar(20)
+  due_date date
+  owner_id uuid
+  Indexes {
+    (tenant_id, status, due_date)
+  }
+}
+
+Table receipt {
+  id uuid [pk]
+  tenant_id uuid
+  receivable_id uuid
+  amount numeric(18,4)
+  channel varchar(20)
+  paid_at timestamptz
+  idempotency_key varchar(64)
+  remark varchar(200)
+}
+
+Table invoice {
+  id uuid [pk]
+  tenant_id uuid
+  client_id uuid
+  direction varchar(10)
+  type varchar(30)
+  no varchar(32)
+  amount numeric(18,4)
+  tax_amount numeric(18,4)
+  status varchar(30)
+  issued_at date
+  provider varchar(40)
+  provider_ref varchar(80)
+  ai_action_id uuid
+  Indexes {
+    (tenant_id, client_id, direction, status, issued_at)
+    (provider_ref) [unique]
+  }
+}
+
+Table invoice_item {
+  id uuid [pk]
+  tenant_id uuid
+  invoice_id uuid
+  name varchar(160)
+  amount numeric(18,4)
+  tax_rate numeric(9,6)
+  tax_amount numeric(18,4)
+}
+
+Table account_set {
+  id uuid [pk]
+  tenant_id uuid
+  client_id uuid
+  standard varchar(30)
+  currency char(3)
+  fiscal_year int
+  status varchar(20)
+  created_at timestamptz
+}
+
+Table account {
+  id uuid [pk]
+  tenant_id uuid
+  account_set_id uuid
+  code varchar(20)
+  name varchar(80)
+  category varchar(20)
+  parent_id uuid
+  auxiliary_types varchar[]
+  is_active boolean
+  Indexes {
+    (account_set_id, code) [unique]
+  }
+}
+
+Table period {
+  id uuid [pk]
+  tenant_id uuid
+  account_set_id uuid
+  year_month varchar(7)
+  status varchar(20)
+  closed_at timestamptz
+  Indexes {
+    (account_set_id, year_month) [unique]
+  }
+}
+
+Table voucher {
+  id uuid [pk]
+  tenant_id uuid
+  account_set_id uuid
+  period_id uuid
+  no varchar(20)
+  date date
+  summary varchar(200)
+  status varchar(20)
+  source_type varchar(20)
+  source_id uuid
+  created_by uuid
+  reviewed_by uuid
+  posted_at timestamptz
+  version int
+  Indexes {
+    (tenant_id, account_set_id, no) [unique]
+    (account_set_id, date)
+  }
+}
+
+Table voucher_line {
+  id uuid [pk]
+  tenant_id uuid
+  voucher_id uuid
+  account_id uuid
+  summary varchar(200)
+  debit numeric(18,4)
+  credit numeric(18,4)
+  aux jsonb
+}
+
+Table fixed_asset {
+  id uuid [pk]
+  tenant_id uuid
+  client_id uuid
+  name varchar(120)
+  category varchar(40)
+  original_value numeric(18,4)
+  salvage_rate numeric(9,6)
+  useful_months int
+  start_date date
+  accumulated_dep numeric(18,4)
+  status varchar(20)
+}
+
+Table payroll_run {
+  id uuid [pk]
+  tenant_id uuid
+  client_id uuid
+  period varchar(7)
+  status varchar(20)
+  gross_total numeric(18,4)
+  tax_total numeric(18,4)
+  social_total numeric(18,4)
+}
+
+Table tax_profile {
+  id uuid [pk]
+  tenant_id uuid
+  client_id uuid
+  province_code varchar(12)
+  tax_types varchar[]
+  frequency jsonb
+  rule_pack_version varchar(20)
+}
+
+Table filing_task {
+  id uuid [pk]
+  tenant_id uuid
+  client_id uuid
+  period varchar(7)
+  tax_type varchar(40)
+  status varchar(20)
+  adapter_ref varchar(80)
+  receipt_no varchar(80)
+  amount numeric(18,4)
+  due_date date
+  assignee_id uuid
+  payload jsonb
+  response jsonb
+  Indexes {
+    (tenant_id, period, status, assignee_id)
+  }
+}
+
+Table archive_document {
+  id uuid [pk]
+  tenant_id uuid
+  client_id uuid
+  category varchar(20)
+  name varchar(200)
+  object_key varchar(300)
+  version int
+  size_bytes bigint
+  expires_at date
+  uploaded_by uuid
+}
+
+Table risk_rule {
+  id uuid [pk]
+  tenant_id uuid
+  code varchar(20)
+  name varchar(120)
+  level varchar(10)
+  threshold jsonb
+  enabled boolean
+}
+
+Table risk_event {
+  id uuid [pk]
+  tenant_id uuid
+  client_id uuid
+  rule_code varchar(20)
+  level varchar(10)
+  status varchar(20)
+  description text
+  owner_id uuid
+  created_at timestamptz
+  closed_at timestamptz
+}
+
+Table plan {
+  id uuid [pk]
+  name varchar(40)
+  price_month numeric(18,4)
+  price_year numeric(18,4)
+  client_quota int
+  staff_quota int
+  features jsonb
+  is_active boolean
+}
+
+Table subscription {
+  id uuid [pk]
+  tenant_id uuid
+  plan_id uuid
+  status varchar(20)
+  current_period_start timestamptz
+  current_period_end timestamptz
+  trial_ends_at timestamptz
+}
+
+Table bill {
+  id uuid [pk]
+  tenant_id uuid
+  no varchar(40) [unique]
+  period varchar(7)
+  amount numeric(18,4)
+  status varchar(20)
+  due_date date
+}
+
+Table payment {
+  id uuid [pk]
+  tenant_id uuid
+  bill_id uuid
+  channel varchar(20)
+  provider_ref varchar(80)
+  amount numeric(18,4)
+  status varchar(20)
+  paid_at timestamptz
+}
+
+Table ai_action {
+  id uuid [pk]
+  tenant_id uuid
+  conversation_id uuid
+  tool_code varchar(40)
+  input jsonb
+  proposal jsonb
+  risk_level varchar(10)
+  status varchar(20)
+  approved_by uuid
+  executed_at timestamptz
+  audit_trace jsonb
+}
+
+Table audit_log {
+  id uuid [pk]
+  tenant_id uuid
+  actor_id uuid
+  action varchar(80)
+  object_type varchar(40)
+  object_id uuid
+  before jsonb
+  after jsonb
+  ip varchar(64)
+  request_id varchar(64)
+  created_at timestamptz
+}
+
+Table outbox_event {
+  id uuid [pk]
+  tenant_id uuid
+  event_type varchar(80)
+  payload jsonb
+  status varchar(20)
+  next_retry_at timestamptz
+  created_at timestamptz
+}
+
+Table user_session {
+  id uuid [pk]
+  user_id uuid
+  tenant_id uuid
+  refresh_token_hash varchar(128) [unique]
+  user_agent varchar(400)
+  ip_address varchar(80)
+  created_at timestamptz
+  last_seen_at timestamptz
+  expires_at timestamptz
+  revoked_at timestamptz
+  rotated_from uuid
+}
+
+Table login_attempt {
+  id uuid [pk]
+  phone varchar(20)
+  ip_address varchar(80)
+  success boolean
+  reason varchar(80)
+  created_at timestamptz
+}
+
+Table password_reset_token {
+  id uuid [pk]
+  user_id uuid
+  token_hash varchar(128) [unique]
+  requested_ip varchar(80)
+  created_at timestamptz
+  expires_at timestamptz
+  used_at timestamptz
+}
+
+Ref: app_user.id < user_session.user_id
+Ref: tenant.id < user_session.tenant_id
+Ref: app_user.id < password_reset_token.user_id
+Table work_order {
+  id uuid [pk]
+  tenant_id uuid
+  contract_id uuid
+  client_id uuid
+  client_name varchar(160)
+  no varchar(40)
+  project varchar(160)
+  step varchar(80)
+  progress int
+  owner varchar(40)
+  type varchar(20)
+  status varchar(20)
+  due_date date
+  note text
+  created_at timestamptz
+  updated_at timestamptz
+}
+
+Table doc_intake_batch {
+  id uuid [pk]
+  tenant_id uuid
+  client_id uuid
+  client_name varchar(160)
+  batch_no varchar(40)
+  method varchar(20)
+  count int
+  handler varchar(40)
+  status varchar(20)
+  received_at date
+  note text
+  created_at timestamptz
+}
+
+Table compliance_task {
+  id uuid [pk]
+  tenant_id uuid
+  client_id uuid
+  client_name varchar(160)
+  type varchar(30)
+  year int
+  status varchar(20)
+  assignee varchar(40)
+  deadline date
+  receipt_no varchar(80)
+  note text
+  created_at timestamptz
+  updated_at timestamptz
+}
+
+Table migration_batch {
+  id uuid [pk]
+  tenant_id uuid
+  client_id uuid
+  client_name varchar(160)
+  batch_no varchar(40)
+  type varchar(30)
+  filename varchar(200)
+  status varchar(20)
+  row_count int
+  error_count int
+  report jsonb
+  created_at timestamptz
+  committed_at timestamptz
+}
+
+Ref: tenant.id < work_order.tenant_id
+Ref: client.id < work_order.client_id
+Ref: contract.id < work_order.contract_id
+Ref: tenant.id < doc_intake_batch.tenant_id
+Ref: client.id < doc_intake_batch.client_id
+Ref: tenant.id < compliance_task.tenant_id
+Ref: client.id < compliance_task.client_id
+Ref: tenant.id < migration_batch.tenant_id
+Ref: client.id < migration_batch.client_id
+Table mobile_activation {
+  id uuid [pk]
+  tenant_id uuid
+  client_id uuid
+  client_name varchar(160)
+  status varchar(20)
+  activated_at timestamptz
+  last_login_at timestamptz
+  activated_by varchar(60)
+}
+
+Ref: tenant.id < mobile_activation.tenant_id
+Ref: client.id < mobile_activation.client_id
+Table client_service_profile {
+  id uuid [pk]
+  tenant_id uuid
+  client_id uuid [unique]
+  data jsonb
+  completeness int
+  updated_at timestamptz
+}
+
+Ref: tenant.id < client_service_profile.tenant_id
+Ref: client.id < client_service_profile.client_id
+Table client_business_profile {
+  id uuid [pk]
+  tenant_id uuid
+  client_id uuid [unique]
+  data jsonb
+  updated_at timestamptz
+}
+
+Table custom_role {
+  id uuid [pk]
+  tenant_id uuid
+  name varchar(60)
+  description varchar(200)
+  permissions jsonb
+  status varchar(20)
+  created_at timestamptz
+  updated_at timestamptz
+}
+
+Table ai_conversation {
+  id uuid [pk]
+  tenant_id uuid
+  user_id uuid
+  title varchar(160)
+  created_at timestamptz
+  updated_at timestamptz
+}
+
+Table ai_chat_message {
+  id uuid [pk]
+  tenant_id uuid
+  conversation_id uuid
+  role varchar(20)
+  content text
+  citations jsonb
+  action_id uuid
+  created_at timestamptz
+}
+
+Table inventory_item {
+  id uuid [pk]
+  tenant_id uuid
+  client_id uuid
+  client_name varchar(160)
+  sku varchar(60)
+  name varchar(160)
+  unit varchar(20)
+  method varchar(30)
+  quantity numeric(18,4)
+  unit_cost numeric(18,4)
+  amount numeric(18,4)
+  updated_at timestamptz
+}
+
+Table inventory_movement {
+  id uuid [pk]
+  tenant_id uuid
+  item_id uuid
+  direction varchar(10)
+  quantity numeric(18,4)
+  unit_cost numeric(18,4)
+  amount numeric(18,4)
+  date date
+  note varchar(200)
+  created_at timestamptz
+}
+
+Table bank_statement {
+  id uuid [pk]
+  tenant_id uuid
+  client_id uuid
+  client_name varchar(160)
+  account_name varchar(120)
+  account_no varchar(60)
+  period varchar(20)
+  filename varchar(200)
+  rows jsonb
+  matched_count int
+  status varchar(20)
+  created_at timestamptz
+}
+
+Ref: tenant.id < client_business_profile.tenant_id
+Ref: client.id < client_business_profile.client_id
+Ref: tenant.id < custom_role.tenant_id
+Ref: tenant.id < ai_conversation.tenant_id
+Ref: app_user.id < ai_conversation.user_id
+Ref: ai_conversation.id < ai_chat_message.conversation_id
+Ref: tenant.id < inventory_item.tenant_id
+Ref: client.id < inventory_item.client_id
+Ref: inventory_item.id < inventory_movement.item_id
+Ref: tenant.id < bank_statement.tenant_id
+Ref: client.id < bank_statement.client_id
+Ref: tenant.id < department.tenant_id
+Ref: tenant.id < client.tenant_id
+Ref: client.id < client_contact.client_id
+Ref: client.id < shareholder.client_id
+Ref: client.id < credential.client_id
+Ref: client.id < contract.client_id
+Ref: contract.id < receivable.contract_id
+Ref: receivable.id < receipt.receivable_id
+Ref: client.id < invoice.client_id
+Ref: invoice.id < invoice_item.invoice_id
+Ref: client.id < account_set.client_id
+Ref: account_set.id < account.account_set_id
+Ref: account_set.id < period.account_set_id
+Ref: account_set.id < voucher.account_set_id
+Ref: voucher.id < voucher_line.voucher_id
+Ref: client.id < fixed_asset.client_id
+Ref: client.id < payroll_run.client_id
+Ref: client.id < tax_profile.client_id
+Ref: client.id < filing_task.client_id
+Ref: client.id < archive_document.client_id
+Ref: risk_rule.code < risk_event.rule_code
+Ref: client.id < risk_event.client_id
+Ref: plan.id < subscription.plan_id
+Ref: tenant.id < subscription.tenant_id
+Ref: subscription.tenant_id < bill.tenant_id
+Ref: bill.id < payment.bill_id

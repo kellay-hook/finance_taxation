@@ -1,0 +1,52 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  font-family: "Inter", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  color: #172033;
+  background: #f4f6f9;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+* { box-sizing: border-box; }
+html, body, #root { min-height: 100%; }
+body { margin: 0; background: #f4f6f9; }
+button, input, select, textarea { font: inherit; }
+button { cursor: pointer; }
+a { color: inherit; text-decoration: none; }
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #d7dce4; border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: #b9c0cc; }
+
+.table-row-hover { transition: background-color .15s ease; }
+.table-row-hover:hover { background: #fffaf5; }
+
+@keyframes slide-in { from { transform: translateX(24px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+.animate-slide-in { animation: slide-in .22s ease-out; }
+
+@keyframes fade-up { from { transform: translateY(6px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+.animate-fade-up { animation: fade-up .28s ease-out both; }
+
+@keyframes pulse-soft { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+.animate-pulse-soft { animation: pulse-soft 1.8s ease-in-out infinite; }
+
+.bg-grid {
+  background-image: radial-gradient(circle at 1px 1px, rgba(249,115,22,.13) 1px, transparent 0);
+  background-size: 18px 18px;
+}
+
+.glass {
+  background: rgba(255,255,255,.78);
+  backdrop-filter: blur(14px);
+}
+
+.number-tabular { font-variant-numeric: tabular-nums; }
+
+@media print {
+  .no-print { display: none !important; }
+  body { background: white; }
+}

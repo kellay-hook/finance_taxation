@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fintax.cloud/schemas/tax-plugin.schema.json",
+  "title": "TaxRulePack",
+  "type": "object",
+  "required": ["code", "province", "effective_from", "tax_types", "forms", "calendar", "adapter"],
+  "properties": {
+    "code": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+    "province": { "type": "string", "pattern": "^[0-9]{6}$" },
+    "effective_from": { "type": "string", "format": "date" },
+    "effective_to": { "type": ["string", "null"], "format": "date" },
+    "tax_types": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "enum": ["vat_general", "vat_small", "cit", "iit", "social", "stamp", "property", "land", "financial_statement", "business_report"]
+      }
+    },
+    "forms": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["code", "schema_version"],
+        "properties": {
+          "code": { "type": "string" },
+          "schema_version": { "type": "string" },
+          "url": { "type": "string", "format": "uri" }
+        }
+      }
+    },
+    "calendar": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["tax_type", "frequency", "due_day"],
+        "properties": {
+          "tax_type": { "type": "string" },
+          "frequency": { "type": "string", "enum": ["monthly", "quarterly", "yearly"] },
+          "due_day": { "type": "integer", "minimum": 1, "maximum": 31 },
+          "holiday_extension": { "type": "boolean", "default": true }
+        }
+      }
+    },
+    "validators": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": ["balance_check", "invoice_match", "tax_burden_range"]
+    },
+    "adapter": { "type": "string" },
+    "credential_requirements": {
+      "type": "object",
+      "properties": {
+        "biz_types": { "type": "array", "items": { "type": "string" } },
+        "sms_required": { "type": "boolean" },
+        "login_modes": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "metadata": { "type": "object", "additionalProperties": true }
+  },
+  "additionalProperties": false
+}

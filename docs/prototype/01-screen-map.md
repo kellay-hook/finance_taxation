@@ -1,0 +1,74 @@
+# 原型页面地图
+
+| 路由 | 页面 | 模块 | 优先级 |
+|---|---|---|---|
+| `/login` | 登录/角色选择 | 认证 | P0 |
+| `/app/dashboard` | 经营总览 | 门户 | P0 |
+| `/app/dashboard/tasks` | 待办中心 | 门户 | P0 |
+| `/app/dashboard/analytics` | 经营分析 | 门户 | P1 |
+| `/app/clients` | 我的客户 | 客户 | P0 |
+| `/app/clients/:id` | 客户 360（8 页签） | 客户 | P0 |
+| `/app/clients/recycle` | 回收站 | 客户 | P1 |
+| `/app/clients/churn-review` | 流失审核 | 客户 | P1 |
+| `/app/clients/settings` | 客户设置 | 客户 | P1 |
+| `/app/crm/leads` | 待开发客户 | CRM | P1 |
+| `/app/crm/follow-ups` | 客户跟进 | CRM | P1 |
+| `/app/crm/field-work` | 外勤派工 | CRM | P1 |
+| `/app/crm/doc-intake` | 理票登记 | CRM | P1 |
+| `/app/contracts` | 合同列表 | 合同 | P0 |
+| `/app/contracts/review` | 合同审核 | 合同 | P1 |
+| `/app/contracts/dispatch` | 合同派工 | 合同 | P1 |
+| `/app/contracts/renewals` | 续签管理 | 合同 | P1 |
+| `/app/contracts/settings` | 合同设置 | 合同 | P2 |
+| `/app/fees` | 收费列表 | 收费 | P0 |
+| `/app/fees/review` | 收费审核 | 收费 | P1 |
+| `/app/fees/progress` | 收费进度 | 收费 | P1 |
+| `/app/fees/settings` | 收费设置 | 收费 | P2 |
+| `/app/invoices/issue` | 发票开具 | 发票 | P0 |
+| `/app/invoices/input` | 进项勾选 | 发票 | P1 |
+| `/app/invoices/manage` | 发票管理 | 发票 | P0 |
+| `/app/invoices/settings` | 开票设置 | 发票 | P1 |
+| `/app/bookkeeping` | 记账概览 | 记账 | P0 |
+| `/app/bookkeeping/vouchers` | 凭证与总账 | 记账 | P0 |
+| `/app/bookkeeping/reports` | 财务报表 | 记账 | P0 |
+| `/app/bookkeeping/assets` | 固定资产 | 记账 | P1 |
+| `/app/bookkeeping/payroll` | 工资社保 | 记账 | P1 |
+| `/app/bookkeeping/migration` | 旧账迁移 | 记账 | P1 |
+| `/app/bookkeeping/settings` | 记账设置 | 记账 | P2 |
+| `/app/tax/overview` | 报税总览 + 智能申报 | 报税 | P0 |
+| `/app/tax/annual` | 企业汇算清缴 | 报税 | P1 |
+| `/app/tax/iit` | 个税申报 | 报税 | P1 |
+| `/app/tax/batch` | 批量申报 | 报税 | P1 |
+| `/app/tax/social` | 社保费申报 | 报税 | P1 |
+| `/app/tax/single` | 单税种批量 | 报税 | P1 |
+| `/app/tax/progress` | 报税进度 | 报税 | P1 |
+| `/app/tax/business-report` | 工商年报 | 报税 | P1 |
+| `/app/tax/archive` | 报税档案 | 报税 | P1 |
+| `/app/tax/missed` | 漏报税检查 | 报税 | P1 |
+| `/app/tax/quick-links` | 高频跳转 | 报税 | P2 |
+| `/app/archive` | 企业档案库 | 云档案 | P0 |
+| `/app/archive/expiring` | 到期提醒 | 云档案 | P1 |
+| `/app/archive/settings` | 归档设置 | 云档案 | P2 |
+| `/app/risk` | 风险总览 | 云风控 | P0 |
+| `/app/risk/events` | 风险事件 | 云风控 | P1 |
+| `/app/risk/rules` | 规则配置 | 云风控 | P1 |
+| `/app/platform/plans` | 套餐与订阅 | 平台 | P0 |
+| `/app/platform/tenants` | 租户管理 | 平台 | P1 |
+| `/app/platform/billing` | 订阅账单 | 平台 | P1 |
+| `/app/platform/payments` | 支付对账 | 平台 | P1 |
+| `/app/platform/usage` | 用量计量 | 平台 | P1 |
+| `/app/org/members` | 成员与部门 | 组织 | P0 |
+| `/app/org/roles` | 角色权限 | 组织 | P0 |
+| `/app/org/security` | 安全设置 | 组织 | P1 |
+| `/app/org/mobile` | 移动端开通 | 组织 | P1 |
+| `/app/content` | 财税资讯 | 内容 | P2 |
+| `/app/content/videos` | 视频课程 | 内容 | P2 |
+| `/app/content/live` | 直播回放 | 内容 | P2 |
+| `/app/support` | 客服工单 | 客服 | P2 |
+| `/app/settings` | 基础设置 | 设置 | P1 |
+| `/app/settings/tax` | 税种参数 | 设置 | P1 |
+| `/app/settings/notifications` | 通知模板 | 设置 | P1 |
+| `/app/settings/integrations` | 集成管理 | 设置 | P1 |
+| `/app/settings/audit` | 审计日志 | 设置 | P1 |
+| `/app/mobile` | 移动端预览 | 移动端 | P0 |
+| `/app/ai` | AI 工作台 | AI | P0 |

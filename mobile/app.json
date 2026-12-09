@@ -1,0 +1,12 @@
+﻿{
+  "expo": {
+    "name": "财税云台",
+    "slug": "fintax-mobile",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "splash": { "backgroundColor": "#f97316" },
+    "ios": { "supportsTablet": true },
+    "android": { "package": "com.fintax.cloud" }
+  }
+}

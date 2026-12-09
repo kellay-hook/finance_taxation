@@ -1,0 +1,82 @@
+version: 0.1.0
+tools:
+  - code: client.lookup
+    description: 查询客户 360、合同、收费、风险摘要
+    type: read
+    risk: low
+    requires_approval: false
+    params_schema:
+      type: object
+      required: [client_id]
+      properties:
+        client_id: { type: string, format: uuid }
+  - code: tax.filing.precheck
+    description: 读取申报任务并运行规则/AI 预检
+    type: read
+    risk: medium
+    requires_approval: false
+    params_schema:
+      type: object
+      required: [filing_id]
+      properties:
+        filing_id: { type: string, format: uuid }
+  - code: invoice.draft
+    description: 根据合同/客户数据生成开票草稿
+    type: draft
+    risk: medium
+    requires_approval: true
+    params_schema:
+      type: object
+      required: [client_id, amount, tax_rate]
+      properties:
+        client_id: { type: string, format: uuid }
+        contract_id: { type: string, format: uuid }
+        amount: { type: number }
+        tax_rate: { type: number }
+        item_name: { type: string }
+  - code: voucher.draft
+    description: 根据发票/工资/折旧生成凭证草稿
+    type: draft
+    risk: medium
+    requires_approval: true
+    params_schema:
+      type: object
+      required: [account_set_id, source_type]
+      properties:
+        account_set_id: { type: string, format: uuid }
+        source_type: { type: string, enum: [invoice, payroll, asset, manual] }
+        source_id: { type: string, format: uuid }
+  - code: risk.explain
+    description: 解释风险事件并生成核查任务建议
+    type: draft
+    risk: low
+    requires_approval: true
+    params_schema:
+      type: object
+      required: [risk_id]
+      properties:
+        risk_id: { type: string, format: uuid }
+  - code: collection.reminder
+    description: 生成欠费催收消息草稿
+    type: draft
+    risk: low
+    requires_approval: true
+    params_schema:
+      type: object
+      required: [client_id, receivable_id]
+      properties:
+        client_id: { type: string, format: uuid }
+        receivable_id: { type: string, format: uuid }
+        tone: { type: string, enum: [friendly, formal, urgent] }
+  - code: policy.search
+    description: 检索政策知识库并返回带来源的摘要
+    type: read
+    risk: low
+    requires_approval: false
+    params_schema:
+      type: object
+      required: [query]
+      properties:
+        query: { type: string }
+        province: { type: string }
+        tax_type: { type: string }

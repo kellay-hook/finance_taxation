@@ -1,0 +1,1969 @@
+openapi: 3.1.0
+info:
+  title: 财税云台 API
+  version: 0.1.0
+  description: |
+    代理记账 SaaS 的 REST API 契约。所有业务端点要求 JWT 与租户上下文。
+    外部税局/开票/支付通过适配器异步执行；写操作支持 Idempotency-Key。
+servers:
+  - url: https://api.example.com/api/v1
+    description: Production
+  - url: http://localhost:8000/api/v1
+    description: Local
+security:
+  - bearerAuth: []
+tags:
+  - name: auth
+  - name: clients
+  - name: contracts
+  - name: billing
+  - name: invoices
+  - name: accounting
+  - name: tax
+  - name: archives
+  - name: risks
+  - name: platform
+  - name: ai
+paths:
+  /auth/login:
+    post:
+      tags: [auth]
+      security: []
+      summary: 手机号密码登录
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, password]
+              properties:
+                phone: { type: string }
+                password: { type: string, format: password }
+      responses:
+        '200':
+          description: 登录成功；响应同时设置 HttpOnly 刷新令牌 Cookie
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429':
+          description: 登录失败次数过多，触发临时锁定
+          headers:
+            Retry-After:
+              schema: { type: integer }
+  /auth/refresh:
+    post:
+      tags: [auth]
+      security: []
+      summary: 轮换刷新令牌并签发新的 Access Token
+      description: 优先读取 HttpOnly Cookie；非浏览器客户端可在请求体中传 refreshToken。
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refreshToken: { type: string }
+      responses:
+        '200':
+          description: 刷新成功，旧刷新令牌立即失效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/logout:
+    post:
+      tags: [auth]
+      summary: 退出登录并撤销当前会话
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refreshToken: { type: string }
+      responses:
+        '200':
+          description: 已退出
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
+  /auth/me:
+    get:
+      tags: [auth]
+      summary: 获取当前用户与租户上下文
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 当前会话
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/sessions:
+    get:
+      tags: [auth]
+      summary: 查看当前用户活跃登录会话
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 会话列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Session'
+  /auth/sessions/{session_id}:
+    delete:
+      tags: [auth]
+      summary: 退出指定设备会话
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 会话已退出
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
+        '404': { $ref: '#/components/responses/ValidationError' }
+  /auth/password/change:
+    post:
+      tags: [auth]
+      summary: 修改当前账号密码并撤销其他设备会话
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: { type: string, format: password }
+                newPassword: { type: string, format: password }
+      responses:
+        '200':
+          description: 密码已修改
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+  /auth/password/forgot:
+    post:
+      tags: [auth]
+      security: []
+      summary: 申请密码重置令牌
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone]
+              properties:
+                phone: { type: string }
+      responses:
+        '200':
+          description: 已受理；开发环境返回 devResetToken，生产环境通过短信通道发送
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  devResetToken: { type: string, nullable: true }
+  /auth/password/reset:
+    post:
+      tags: [auth]
+      security: []
+      summary: 使用一次性令牌重置密码
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, newPassword]
+              properties:
+                token: { type: string }
+                newPassword: { type: string, format: password }
+      responses:
+        '200':
+          description: 密码已重置
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+  /clients:
+    get:
+      tags: [clients]
+      summary: 客户列表
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string, enum: [serving, churn_warning, lost] }
+      responses:
+        '200':
+          description: 客户分页
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Client' }
+                  next_cursor: { type: string, nullable: true }
+    post:
+      tags: [clients]
+      summary: 新增客户
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClientCreate' }
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Client' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /clients/{client_id}:
+    parameters:
+      - $ref: '#/components/parameters/ClientId'
+    get:
+      tags: [clients]
+      summary: 客户详情
+      responses:
+        '200':
+          description: 客户
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Client' }
+    patch:
+      tags: [clients]
+      summary: 更新客户
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClientCreate' }
+      responses:
+        '200':
+          description: 更新成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Client' }
+  /clients/{client_id}/360:
+    parameters:
+      - $ref: '#/components/parameters/ClientId'
+    get:
+      tags: [clients]
+      summary: 客户 360 聚合
+      responses:
+        '200':
+          description: 聚合视图
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  client: { $ref: '#/components/schemas/Client' }
+                  contracts: { type: array, items: { $ref: '#/components/schemas/Contract' } }
+                  receivables: { type: array, items: { $ref: '#/components/schemas/Receivable' } }
+                  risks: { type: array, items: { $ref: '#/components/schemas/RiskEvent' } }
+                  completeness: { type: integer }
+  /contracts:
+    get:
+      tags: [contracts]
+      summary: 合同列表
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: 合同分页
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Contract' } }
+                  next_cursor: { type: string, nullable: true }
+    post:
+      tags: [contracts]
+      summary: 新增合同
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContractCreate' }
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Contract' }
+  /contracts/{contract_id}/activate:
+    post:
+      tags: [contracts]
+      summary: 审核通过并激活合同
+      parameters:
+        - name: contract_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 已激活
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Contract' }
+  /receivables:
+    get:
+      tags: [billing]
+      summary: 应收列表
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: 应收分页
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Receivable' } }
+                  next_cursor: { type: string, nullable: true }
+  /receivables/{receivable_id}/receipts:
+    post:
+      tags: [billing]
+      summary: 登记收款
+      parameters:
+        - name: receivable_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount, channel, paid_at]
+              properties:
+                amount: { type: number }
+                channel: { type: string, enum: [wechat, alipay, bank, cash] }
+                paid_at: { type: string, format: date-time }
+                remark: { type: string }
+      responses:
+        '201':
+          description: 收款成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Receipt' }
+  /invoices/draft:
+    post:
+      tags: [invoices]
+      summary: 创建发票草稿（可 AI）
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InvoiceCreate' }
+      responses:
+        '201':
+          description: 草稿
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Invoice' }
+  /invoices/{invoice_id}/submit:
+    post:
+      tags: [invoices]
+      summary: 提交开票审批
+      parameters:
+        - name: invoice_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 已提交
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Invoice' }
+  /invoices/{invoice_id}/red-flush:
+    post:
+      tags: [invoices]
+      summary: 红冲发票
+      parameters:
+        - name: invoice_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string }
+      responses:
+        '202':
+          description: 红冲任务已创建
+  /account-sets/{account_set_id}/vouchers:
+    parameters:
+      - name: account_set_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [accounting]
+      summary: 凭证列表
+      parameters:
+        - name: period
+          in: query
+          schema: { type: string, example: '2026-11' }
+      responses:
+        '200':
+          description: 凭证列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Voucher' } }
+    post:
+      tags: [accounting]
+      summary: 创建凭证
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VoucherCreate' }
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Voucher' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /vouchers/{voucher_id}/review:
+    post:
+      tags: [accounting]
+      summary: 审核凭证
+      parameters:
+        - name: voucher_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 已审核
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Voucher' }
+  /vouchers/{voucher_id}/post:
+    post:
+      tags: [accounting]
+      summary: 过账
+      parameters:
+        - name: voucher_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 已过账
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Voucher' }
+  /tax/filings:
+    get:
+      tags: [tax]
+      summary: 申报任务列表
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: period
+          in: query
+          schema: { type: string, example: '2026-11' }
+        - name: status
+          in: query
+          schema: { type: string, enum: [pending, confirming, filing, filed, failed, paid] }
+      responses:
+        '200':
+          description: 申报任务
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/FilingTask' } }
+  /tax/filings/{filing_id}/precheck:
+    post:
+      tags: [tax]
+      summary: AI/规则预检
+      parameters:
+        - name: filing_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 预检结果
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  passed: { type: boolean }
+                  issues: { type: array, items: { type: string } }
+  /tax/filings/{filing_id}/submit:
+    post:
+      tags: [tax]
+      summary: 提交申报
+      parameters:
+        - name: filing_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: 已进入申报队列
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FilingTask' }
+  /archives/presign:
+    post:
+      tags: [archives]
+      summary: 获取上传预签名 URL
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [client_id, category, file_name, content_type]
+              properties:
+                client_id: { type: string, format: uuid }
+                category: { type: string, enum: [license, accounting, tax, invoice, contract, hr, bank] }
+                file_name: { type: string }
+                content_type: { type: string }
+                size: { type: integer }
+      responses:
+        '200':
+          description: 预签名信息
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  upload_url: { type: string, format: uri }
+                  object_key: { type: string }
+                  expires_in: { type: integer }
+  /risks:
+    get:
+      tags: [risks]
+      summary: 风险列表
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: status
+          in: query
+          schema: { type: string, enum: [open, processing, closed, ignored] }
+      responses:
+        '200':
+          description: 风险列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/RiskEvent' } }
+  /risks/{risk_id}/handle:
+    post:
+      tags: [risks]
+      summary: 处置风险
+      parameters:
+        - name: risk_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status, note]
+              properties:
+                status: { type: string, enum: [processing, closed, ignored] }
+                note: { type: string }
+      responses:
+        '200':
+          description: 已更新
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RiskEvent' }
+  /platform/plans:
+    get:
+      tags: [platform]
+      summary: 套餐列表
+      responses:
+        '200':
+          description: 套餐
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Plan' } }
+  /platform/subscriptions:
+    post:
+      tags: [platform]
+      summary: 创建订阅
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan_id, cycle]
+              properties:
+                plan_id: { type: string, format: uuid }
+                cycle: { type: string, enum: [month, year] }
+      responses:
+        '201':
+          description: 订阅
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Subscription' }
+  /platform/bills/{bill_id}/pay:
+    post:
+      tags: [platform]
+      summary: 创建支付
+      parameters:
+        - name: bill_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [channel]
+              properties:
+                channel: { type: string, enum: [wechat, alipay, bank] }
+      responses:
+        '201':
+          description: 支付信息
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  payment_id: { type: string, format: uuid }
+                  pay_url: { type: string, format: uri }
+  /ai/conversations/{conversation_id}/messages:
+    post:
+      tags: [ai]
+      summary: 发送消息
+      parameters:
+        - name: conversation_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content: { type: string }
+      responses:
+        '200':
+          description: 回答
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  citations:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        title: { type: string }
+                        source: { type: string }
+                  action: { $ref: '#/components/schemas/AiAction' }
+  /ai/actions/{action_id}/approve:
+    post:
+      tags: [ai]
+      summary: 审批 AI 动作
+      parameters:
+        - name: action_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [approve, reject] }
+                note: { type: string }
+      responses:
+        '200':
+          description: 审批结果
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AiAction' }
+  /clients/recycle:
+    get:
+      tags: [clients]
+      summary: 回收站客户列表
+      responses:
+        '200':
+          description: 已软删除客户
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Client' }
+  /clients/{client_id}/restore:
+    post:
+      tags: [clients]
+      summary: 从回收站恢复客户
+      parameters:
+        - name: client_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 已恢复
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Client' }
+  /clients/{client_id}/purge:
+    delete:
+      tags: [clients]
+      summary: 彻底删除回收站客户（有合同/应收时拒绝）
+      parameters:
+        - name: client_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: 已彻底删除 }
+        '409': { $ref: '#/components/responses/ValidationError' }
+  /clients/{client_id}/churn-request:
+    post:
+      tags: [clients]
+      summary: 发起流失审核
+      parameters:
+        - name: client_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 状态变为流失预警
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Client' }
+  /clients/{client_id}/churn:
+    post:
+      tags: [clients]
+      summary: 确认客户流失
+      parameters:
+        - name: client_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 状态变为已流失
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Client' }
+  /clients/{client_id}/restore-service:
+    post:
+      tags: [clients]
+      summary: 恢复服务中状态
+      parameters:
+        - name: client_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 状态变为服务中
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Client' }
+  /work-orders:
+    get:
+      tags: [work-orders]
+      summary: 外勤/合同工单列表
+      responses:
+        '200':
+          description: 工单列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/WorkOrder' }
+    post:
+      tags: [work-orders]
+      summary: 创建工单
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [clientId, project]
+              properties:
+                clientId: { type: string, format: uuid }
+                contractId: { type: string, format: uuid, nullable: true }
+                project: { type: string }
+                type: { type: string, default: 外勤 }
+                owner: { type: string }
+                dueDate: { type: string, format: date, nullable: true }
+                note: { type: string }
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorkOrder' }
+  /work-orders/{order_id}:
+    patch:
+      tags: [work-orders]
+      summary: 更新工单进度/状态
+      parameters:
+        - name: order_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                step: { type: string }
+                progress: { type: integer, minimum: 0, maximum: 100 }
+                status: { type: string }
+                owner: { type: string }
+                note: { type: string }
+      responses:
+        '200':
+          description: 已更新
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorkOrder' }
+  /doc-intake:
+    get:
+      tags: [doc-intake]
+      summary: 理票交票批次列表
+      responses:
+        '200':
+          description: 批次列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/DocIntakeBatch' }
+    post:
+      tags: [doc-intake]
+      summary: 登记交票批次
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [clientId]
+              properties:
+                clientId: { type: string, format: uuid }
+                method: { type: string }
+                count: { type: integer }
+                handler: { type: string }
+                receivedAt: { type: string, format: date, nullable: true }
+                note: { type: string }
+      responses:
+        '201':
+          description: 已登记
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DocIntakeBatch' }
+  /doc-intake/{batch_id}:
+    patch:
+      tags: [doc-intake]
+      summary: 更新理票状态
+      parameters:
+        - name: batch_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string }
+                count: { type: integer }
+                note: { type: string }
+      responses:
+        '200':
+          description: 已更新
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DocIntakeBatch' }
+  /compliance-tasks:
+    get:
+      tags: [compliance-tasks]
+      summary: 汇算清缴/工商年报任务列表
+      parameters:
+        - name: type
+          in: query
+          schema: { type: string, enum: [企业汇算清缴, 工商年报] }
+        - name: year
+          in: query
+          schema: { type: integer }
+        - name: status
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: 任务列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ComplianceTask' }
+    post:
+      tags: [compliance-tasks]
+      summary: 创建单个年度合规任务
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [clientId, type, year]
+              properties:
+                clientId: { type: string, format: uuid }
+                type: { type: string }
+                year: { type: integer }
+                assignee: { type: string }
+                deadline: { type: string, format: date, nullable: true }
+                note: { type: string }
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ComplianceTask' }
+  /compliance-tasks/generate:
+    post:
+      tags: [compliance-tasks]
+      summary: 为全部服务中客户批量生成年度任务
+      parameters:
+        - name: type
+          in: query
+          required: true
+          schema: { type: string, enum: [企业汇算清缴, 工商年报] }
+        - name: year
+          in: query
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: 生成结果
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  type: { type: string }
+                  year: { type: integer }
+                  created: { type: integer }
+  /compliance-tasks/{task_id}:
+    patch:
+      tags: [compliance-tasks]
+      summary: 更新任务状态并生成回执号
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string }
+                assignee: { type: string }
+                receiptNo: { type: string, nullable: true }
+                note: { type: string }
+      responses:
+        '200':
+          description: 已更新
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ComplianceTask' }
+  /receivables/{receivable_id}/write-off:
+    post:
+      tags: [billing]
+      summary: 核销应收
+      parameters:
+        - name: receivable_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note: { type: string }
+      responses:
+        '200': { description: 已核销 }
+  /receivables/{receivable_id}/refund:
+    post:
+      tags: [billing]
+      summary: 登记退款并回写应收
+      parameters:
+        - name: receivable_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount]
+              properties:
+                amount: { type: number, minimum: 0.01 }
+                note: { type: string }
+      responses:
+        '200': { description: 已退款 }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /risks/scan:
+    post:
+      tags: [risks]
+      summary: 扫描欠费、合同到期、申报临期和档案不足风险
+      responses:
+        '200':
+          description: 扫描结果
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  created: { type: integer }
+                  scanned: { type: integer }
+  /migrations:
+    get:
+      tags: [migrations]
+      summary: 旧账迁移批次列表
+      responses:
+        '200':
+          description: 批次列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/MigrationBatch' }
+    post:
+      tags: [migrations]
+      summary: 创建迁移批次并校验
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [clientId, type]
+              properties:
+                clientId: { type: string, format: uuid }
+                type: { type: string, enum: [客户, 期初余额, 凭证, 固定资产, 工资表] }
+                filename: { type: string }
+                rowCount: { type: integer }
+                errorCount: { type: integer }
+      responses:
+        '201':
+          description: 已校验
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MigrationBatch' }
+  /migrations/{batch_id}/commit:
+    post:
+      tags: [migrations]
+      summary: 正式导入校验通过的迁移批次
+      parameters:
+        - name: batch_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 已导入
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MigrationBatch' }
+        '409': { $ref: '#/components/responses/ValidationError' }
+
+  /mobile-activations:
+    get:
+      tags: [mobile]
+      summary: 客户移动端开通状态列表
+      responses:
+        '200':
+          description: 开通状态
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/MobileActivation' }
+  /mobile-activations/{client_id}/activate:
+    post:
+      tags: [mobile]
+      summary: 开通客户移动端
+      parameters:
+        - name: client_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 已开通
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MobileActivation' }
+  /mobile-activations/{client_id}/deactivate:
+    post:
+      tags: [mobile]
+      summary: 关闭客户移动端
+      parameters:
+        - name: client_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 已关闭
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MobileActivation' }
+  /mobile-activations/batch-activate:
+    post:
+      tags: [mobile]
+      summary: 批量开通移动端
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [clientIds]
+              properties:
+                clientIds:
+                  type: array
+                  items: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 开通数量
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  activated: { type: integer }
+
+  /contracts/{contract_id}/reject:
+    post:
+      tags: [contracts]
+      summary: 驳回合同审核
+      parameters:
+        - name: contract_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string }
+      responses:
+        '200':
+          description: 状态变为审核不通过
+        '409': { $ref: '#/components/responses/ValidationError' }
+  /invoices/{invoice_id}/void:
+    post:
+      tags: [invoices]
+      summary: 作废发票
+      parameters:
+        - name: invoice_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 状态变为已作废
+        '409': { $ref: '#/components/responses/ValidationError' }
+
+  /clients/{client_id}/credentials:
+    get:
+      tags: [credentials]
+      summary: 客户税局/个税/工商登录配置
+      parameters:
+        - name: client_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: 登录配置列表 }
+    post:
+      tags: [credentials]
+      summary: 新增登录配置并加密保存
+      parameters:
+        - name: client_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CredentialInput' }
+      responses:
+        '201': { description: 已创建 }
+  /credentials/{credential_id}:
+    patch:
+      tags: [credentials]
+      summary: 更新登录配置
+      parameters:
+        - name: credential_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CredentialInput' }
+      responses:
+        '200': { description: 已更新 }
+    delete:
+      tags: [credentials]
+      summary: 删除登录配置
+      parameters:
+        - name: credential_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: 已删除 }
+  /credentials/{credential_id}/reveal:
+    post:
+      tags: [credentials]
+      summary: 查看明文账号密码（字段级权限并写审计）
+      parameters:
+        - name: credential_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: 明文账号密码 }
+        '403': { $ref: '#/components/responses/Unauthorized' }
+  /clients/{client_id}/service-profile:
+    get:
+      tags: [clients]
+      summary: 获取客户服务档案
+      parameters:
+        - name: client_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 服务档案
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ServiceProfile' }
+    put:
+      tags: [clients]
+      summary: 保存客户服务档案并计算完整度
+      parameters:
+        - name: client_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data: { type: object, additionalProperties: { type: string } }
+      responses:
+        '200':
+          description: 已保存
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ServiceProfile' }
+
+  /clients/{client_id}/business-profile:
+    get:
+      tags: [clients]
+      summary: 获取客户工商/银行档案
+      parameters:
+        - name: client_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: 工商/银行档案 }
+    put:
+      tags: [clients]
+      summary: 保存客户工商/银行档案
+      parameters:
+        - name: client_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data: { type: object, additionalProperties: { type: string } }
+      responses:
+        '200': { description: 已保存 }
+  /contracts/{contract_id}:
+    get:
+      tags: [contracts]
+      summary: 合同详情
+      parameters:
+        - name: contract_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: 合同详情 }
+  /org/custom-roles:
+    get:
+      tags: [organization]
+      summary: 自定义角色列表
+      responses:
+        '200': { description: 角色列表 }
+    post:
+      tags: [organization]
+      summary: 新建自定义角色
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                description: { type: string }
+                permissions:
+                  type: array
+                  items: { type: string }
+      responses:
+        '201': { description: 已创建 }
+  /org/custom-roles/{role_id}:
+    patch:
+      tags: [organization]
+      summary: 更新自定义角色
+      parameters:
+        - name: role_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: 已更新 }
+    delete:
+      tags: [organization]
+      summary: 删除自定义角色
+      parameters:
+        - name: role_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: 已删除 }
+  /ai/conversations:
+    get:
+      tags: [ai]
+      summary: AI 会话列表
+      responses:
+        '200': { description: 会话列表 }
+    post:
+      tags: [ai]
+      summary: 创建 AI 会话
+      responses:
+        '201': { description: 已创建 }
+  /ai/conversations/{conversation_id}/messages:
+    get:
+      tags: [ai]
+      summary: 会话消息
+      parameters:
+        - name: conversation_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: 消息列表 }
+    post:
+      tags: [ai]
+      summary: 发送多轮消息并返回引用与动作
+      parameters:
+        - name: conversation_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content: { type: string }
+      responses:
+        '200': { description: AI 回复 }
+  /archives/{document_id}/presign:
+    post:
+      tags: [archives]
+      summary: 生成档案短期预签名下载地址
+      parameters:
+        - name: document_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: 预签名地址 }
+  /ocr/extract:
+    post:
+      tags: [ocr]
+      summary: OCR/文本提取
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '200': { description: 识别文本 }
+  /inventory/items:
+    get:
+      tags: [inventory]
+      summary: 存货列表
+      responses:
+        '200': { description: 存货列表 }
+    post:
+      tags: [inventory]
+      summary: 新建存货
+      responses:
+        '201': { description: 已创建 }
+  /inventory/items/{item_id}/movements:
+    get:
+      tags: [inventory]
+      summary: 出入库记录
+      parameters:
+        - name: item_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: 出入库记录 }
+    post:
+      tags: [inventory]
+      summary: 入库/出库
+      parameters:
+        - name: item_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '201': { description: 已登记 }
+  /bank-statements:
+    get:
+      tags: [bank]
+      summary: 银行流水批次
+      responses:
+        '200': { description: 流水批次 }
+    post:
+      tags: [bank]
+      summary: 导入银行流水
+      responses:
+        '201': { description: 已导入 }
+  /bank-statements/{statement_id}/match:
+    post:
+      tags: [bank]
+      summary: 自动匹配应收并生成收款
+      parameters:
+        - name: statement_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: 匹配结果 }
+  /account-sets/{account_set_id}/reports/auxiliary:
+    get:
+      tags: [accounting]
+      summary: 辅助核算余额表
+      parameters:
+        - name: account_set_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: aux_type
+          in: query
+          schema: { type: string }
+      responses:
+        '200': { description: 辅助核算余额 }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    TenantId:
+      name: X-Tenant-Id
+      in: header
+      required: true
+      schema: { type: string, format: uuid }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema: { type: string, maxLength: 64 }
+    Cursor:
+      name: cursor
+      in: query
+      schema: { type: string }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    ClientId:
+      name: client_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    Unauthorized:
+      description: 未认证
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    ValidationError:
+      description: 业务校验失败
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            details: { type: object, additionalProperties: true }
+            request_id: { type: string }
+    User:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        phone: { type: string }
+        role: { type: string }
+        tenant_id: { type: string, format: uuid }
+    Message:
+      type: object
+      properties:
+        message: { type: string }
+    LoginResponse:
+      type: object
+      properties:
+        accessToken: { type: string }
+        tokenType: { type: string }
+        expiresIn: { type: integer }
+        sessionId: { type: string, format: uuid, nullable: true }
+        user: { $ref: '#/components/schemas/User' }
+        tenant:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+            taxNo: { type: string }
+            region: { type: string }
+            status: { type: string }
+            plan: { type: string }
+    Session:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        ipAddress: { type: string }
+        userAgent: { type: string }
+        createdAt: { type: string, format: date-time }
+        lastSeenAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        current: { type: boolean }
+    MobileActivation:
+      type: object
+      properties:
+        clientId: { type: string, format: uuid }
+        clientName: { type: string }
+        contact: { type: string }
+        status: { type: string, enum: [已开通, 未开通] }
+        activatedAt: { type: string, format: date-time, nullable: true }
+        lastLoginAt: { type: string, format: date-time, nullable: true }
+        activatedBy: { type: string }
+    WorkOrder:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        contractId: { type: string, format: uuid, nullable: true }
+        clientId: { type: string, format: uuid }
+        clientName: { type: string }
+        no: { type: string }
+        project: { type: string }
+        step: { type: string }
+        progress: { type: integer }
+        owner: { type: string }
+        type: { type: string }
+        status: { type: string }
+        dueDate: { type: string, format: date, nullable: true }
+        note: { type: string }
+        createdAt: { type: string, format: date-time }
+    DocIntakeBatch:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        clientId: { type: string, format: uuid }
+        clientName: { type: string }
+        batchNo: { type: string }
+        method: { type: string }
+        count: { type: integer }
+        handler: { type: string }
+        status: { type: string }
+        receivedAt: { type: string, format: date }
+        note: { type: string }
+        createdAt: { type: string, format: date-time }
+    ComplianceTask:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        clientId: { type: string, format: uuid }
+        clientName: { type: string }
+        type: { type: string }
+        year: { type: integer }
+        status: { type: string }
+        assignee: { type: string }
+        deadline: { type: string, format: date, nullable: true }
+        receiptNo: { type: string, nullable: true }
+        note: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    MigrationBatch:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        clientId: { type: string, format: uuid }
+        clientName: { type: string }
+        batchNo: { type: string }
+        type: { type: string }
+        filename: { type: string }
+        status: { type: string }
+        rowCount: { type: integer }
+        errorCount: { type: integer }
+        report:
+          type: array
+          items: { type: object, additionalProperties: true }
+        createdAt: { type: string, format: date-time }
+        committedAt: { type: string, format: date-time, nullable: true }
+    CredentialInput:
+      type: object
+      properties:
+        bizType: { type: string }
+        loginMode: { type: string }
+        identity: { type: string }
+        account: { type: string }
+        password: { type: string, format: password }
+        status: { type: string }
+    ServiceProfile:
+      type: object
+      properties:
+        clientId: { type: string, format: uuid }
+        data: { type: object, additionalProperties: { type: string } }
+        completeness: { type: integer }
+        updatedAt: { type: string, format: date-time, nullable: true }
+    Client:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        tax_no: { type: string }
+        taxpayer_type: { type: string, enum: [general, small] }
+        industry: { type: string }
+        region_code: { type: string }
+        advisor_id: { type: string, format: uuid }
+        level: { type: string, enum: [A, B, C, D] }
+        status: { type: string, enum: [serving, churn_warning, lost] }
+        completeness: { type: integer }
+    ClientCreate:
+      type: object
+      required: [name, tax_no, taxpayer_type, region_code]
+      properties:
+        name: { type: string, maxLength: 160 }
+        tax_no: { type: string, maxLength: 32 }
+        taxpayer_type: { type: string, enum: [general, small] }
+        industry: { type: string }
+        region_code: { type: string }
+        contact_name: { type: string }
+        contact_phone: { type: string }
+        advisor_id: { type: string, format: uuid }
+    Contract:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        no: { type: string }
+        client_id: { type: string, format: uuid }
+        service_scope: { type: string }
+        amount: { type: number }
+        received_amount: { type: number }
+        status: { type: string, enum: [draft, pending_review, rejected, active, expired, terminated] }
+        start_date: { type: string, format: date }
+        end_date: { type: string, format: date }
+    ContractCreate:
+      type: object
+      required: [client_id, service_scope, amount, start_date, end_date]
+      properties:
+        client_id: { type: string, format: uuid }
+        service_scope: { type: string }
+        amount: { type: number, exclusiveMinimum: 0 }
+        start_date: { type: string, format: date }
+        end_date: { type: string, format: date }
+        billing_cycle: { type: string, enum: [monthly, quarterly, yearly] }
+    Receivable:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        client_id: { type: string, format: uuid }
+        period: { type: string }
+        item: { type: string }
+        amount: { type: number }
+        received_amount: { type: number }
+        status: { type: string, enum: [pending, partial, paid, overdue, written_off] }
+        due_date: { type: string, format: date }
+    Receipt:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        receivable_id: { type: string, format: uuid }
+        amount: { type: number }
+        channel: { type: string }
+        paid_at: { type: string, format: date-time }
+    Invoice:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        client_id: { type: string, format: uuid }
+        direction: { type: string, enum: [output, input] }
+        type: { type: string }
+        no: { type: string }
+        amount: { type: number }
+        tax_amount: { type: number }
+        status: { type: string }
+        issued_at: { type: string, format: date }
+    InvoiceCreate:
+      type: object
+      required: [client_id, direction, type, items]
+      properties:
+        client_id: { type: string, format: uuid }
+        direction: { type: string, enum: [output, input] }
+        type: { type: string }
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [name, amount, tax_rate]
+            properties:
+              name: { type: string }
+              amount: { type: number }
+              tax_rate: { type: number }
+        remark: { type: string }
+        ai_action_id: { type: string, format: uuid }
+    Voucher:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        no: { type: string }
+        date: { type: string, format: date }
+        summary: { type: string }
+        status: { type: string, enum: [draft, pending_review, reviewed, posted, red_flushed] }
+        amount: { type: number }
+        lines:
+          type: array
+          items: { $ref: '#/components/schemas/VoucherLine' }
+    VoucherLine:
+      type: object
+      required: [account_id, debit, credit]
+      properties:
+        account_id: { type: string, format: uuid }
+        summary: { type: string }
+        debit: { type: number }
+        credit: { type: number }
+        aux: { type: object, additionalProperties: true }
+    VoucherCreate:
+      type: object
+      required: [date, summary, lines]
+      properties:
+        date: { type: string, format: date }
+        summary: { type: string }
+        lines:
+          type: array
+          minItems: 2
+          items: { $ref: '#/components/schemas/VoucherLine' }
+        source_type: { type: string, enum: [manual, import, invoice, payroll, asset, ai] }
+        source_id: { type: string, format: uuid }
+    FilingTask:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        client_id: { type: string, format: uuid }
+        period: { type: string }
+        tax_types: { type: array, items: { type: string } }
+        status: { type: string, enum: [pending, confirming, filing, filed, failed, paid] }
+        amount: { type: number }
+        due_date: { type: string, format: date }
+        receipt_no: { type: string, nullable: true }
+    RiskEvent:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        client_id: { type: string, format: uuid }
+        rule_code: { type: string }
+        level: { type: string, enum: [high, medium, low] }
+        status: { type: string, enum: [open, processing, closed, ignored] }
+        description: { type: string }
+        owner_id: { type: string, format: uuid }
+    Plan:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        price_month: { type: number }
+        price_year: { type: number }
+        client_quota: { type: integer }
+        staff_quota: { type: integer }
+        features: { type: object, additionalProperties: true }
+    Subscription:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        tenant_id: { type: string, format: uuid }
+        plan_id: { type: string, format: uuid }
+        status: { type: string, enum: [trialing, active, past_due, canceled, expired] }
+        current_period_end: { type: string, format: date-time }
+    AiAction:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        tool_code: { type: string }
+        proposal: { type: object, additionalProperties: true }
+        risk_level: { type: string, enum: [low, medium, high] }
+        status: { type: string, enum: [pending, approved, rejected, executed, failed] }
+        approved_by: { type: string, format: uuid, nullable: true }
